@@ -1,4 +1,4 @@
-const CACHE = 'family-vault-v12';
+const CACHE = 'family-vault-v13';
 const ASSETS = [
   './index.html',
   './manifest.json',
@@ -15,11 +15,11 @@ self.addEventListener('install', e => {
   self.skipWaiting();
 });
 
-// 古いキャッシュを削除
+// 古いキャッシュを削除（同じドメインのほかのアプリのものは消さない）
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k.startsWith('family-vault-') && k !== CACHE).map(k => caches.delete(k)))
     )
   );
   self.clients.claim();

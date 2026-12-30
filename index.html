@@ -670,6 +670,11 @@ body {
   <!-- User bar -->
   <div id="ub-home"></div>
   <div id="vb-home" class="view-notice"></div>
+  <!-- 更新日のお知らせ -->
+  <div id="reminder-wrap" style="display:none;">
+    <div class="sec-label">🔔 もうすぐ更新</div>
+    <div class="card" id="reminder-list"></div>
+  </div>
   <!-- Total panel — スライド切り替え -->
   <div style="padding: 14px 0 0;">
     <div class="total-panel" id="total-panel-wrap">
@@ -730,7 +735,7 @@ body {
           <div class="nh-title">契約・資産</div>
         </div>
       </div>
-      <button class="nh-add" id="assets-add-btn" onclick="openModal('modal-add-asset')">＋</button>
+      <button class="nh-add" id="assets-add-btn" onclick="openAddAsset()">＋</button>
     </div>
   </div>
   <div id="ub-assets"></div>
@@ -757,7 +762,7 @@ body {
           <div class="nh-title">重要物メモ</div>
         </div>
       </div>
-      <button class="nh-add" id="items-add-btn" onclick="openModal('modal-add-item')">＋</button>
+      <button class="nh-add" id="items-add-btn" onclick="openAddItem()">＋</button>
     </div>
   </div>
   <div id="ub-items"></div>
@@ -861,7 +866,7 @@ body {
      MODALS
      ==================================================== -->
 <!-- Add subscription -->
-<div class="modal-overlay" id="modal-add-sub" onclick="closeOut(event,'modal-add-sub')">
+<div class="modal-overlay" id="modal-add-sub" >
   <div class="modal">
     <div class="m-handle"></div>
     <div class="m-title" id="m-sub-title">サービスを追加</div>
@@ -889,12 +894,12 @@ body {
   </div>
 </div>
 <!-- Add asset -->
-<div class="modal-overlay" id="modal-add-asset" onclick="closeOut(event,'modal-add-asset')">
+<div class="modal-overlay" id="modal-add-asset" >
   <div class="modal">
     <div class="m-handle"></div>
     <div class="m-title" id="m-asset-title">契約・資産を追加</div>
     <div class="fg"><label class="fl">会社名</label><input class="fi" id="a-company" placeholder="例: SBI証券" oninput="suggestUrl()" /></div>
-    <div class="fg"><label class="fl">カテゴリー</label><select class="fi fi-sel" id="a-cat" onchange="onCatChange()"><option>銀行</option><option>証券</option><option>クレジットカード</option><option>保険</option><option>ローン</option><option>スマホ</option><option>電子決済</option><option>クラウド・AI</option><option>メール</option><option>インターネット</option><option>その他</option></select></div>
+    <div class="fg"><label class="fl">カテゴリー</label><select class="fi fi-sel" id="a-cat" onchange="onCatChange();suggestUrl()"><option>銀行</option><option>証券</option><option>クレジットカード</option><option>保険</option><option>ローン</option><option>スマホ</option><option>電子決済</option><option>クラウド・AI</option><option>メール</option><option>インターネット</option><option>その他</option></select></div>
     <!-- 銀行専用 -->
     <div id="a-bank-fields" style="display:none;">
       <div class="fg"><label class="fl">支店名</label><input class="fi" id="a-branch" placeholder="例: 渋谷支店" /></div>
@@ -948,7 +953,7 @@ body {
   </div>
 </div>
 <!-- Add item -->
-<div class="modal-overlay" id="modal-add-item" onclick="closeOut(event,'modal-add-item')">
+<div class="modal-overlay" id="modal-add-item" >
   <div class="modal">
     <div class="m-handle"></div>
     <div class="m-title" id="m-item-title">重要物を追加</div>
@@ -1131,21 +1136,32 @@ const KNOWN_URLS = {
   'マネックス証券':          'https://info.monex.co.jp/souzoku/index.html',
 };
 
+// 会社名とカテゴリーから緊急連絡先URLを探す（確実に一致するものだけ。無ければ ''）
+const urlKind = k => k.endsWith('銀行') ? '銀行' : k.endsWith('証券') ? '証券' : 'クレジットカード';
+function findUrl(name,cat){
+  name=(name||'').trim();
+  if(!name) return '';
+  const strict=['銀行','証券','クレジットカード'].includes(cat);
+  const keys=Object.keys(KNOWN_URLS).filter(k=>!strict||urlKind(k)===cat);
+  // 会社名に正式名称が含まれる（最も長く一致するものを優先）
+  const hit=keys.filter(k=>name.includes(k)).sort((a,b)=>b.length-a.length)[0];
+  if(hit) return KNOWN_URLS[hit];
+  // 「三井住友」＋銀行 のような略称は、候補が1つに絞れるときだけ採用
+  if(strict&&name.length>=2){
+    const c=keys.filter(k=>k.startsWith(name));
+    if(c.length===1) return KNOWN_URLS[c[0]];
+  }
+  return '';
+}
+let _autoUrl=''; // 直前に自動入力したURL（手入力と区別する）
 function suggestUrl(){
-  const name=document.getElementById('a-company').value.trim();
   const hint=document.getElementById('url-suggest-hint');
   const contactEl=document.getElementById('a-contact');
-  if(!name){hint.textContent='';return;}
-  // 既に入力済みの場合は上書きしない
-  if(contactEl.value){hint.textContent='';return;}
-  // 部分一致でURL検索
-  const found=Object.entries(KNOWN_URLS).find(([k])=>name.includes(k)||k.includes(name));
-  if(found){
-    contactEl.value=found[1];
-    hint.textContent='✅ 緊急連絡先URLを自動入力しました';
-  } else {
-    hint.textContent='';
-  }
+  // 手入力済みの場合は上書きしない
+  if(contactEl.value&&contactEl.value!==_autoUrl){hint.textContent='';return;}
+  _autoUrl=findUrl(document.getElementById('a-company').value,document.getElementById('a-cat').value);
+  contactEl.value=_autoUrl;
+  hint.textContent=_autoUrl?'✅ 緊急連絡先URLを自動入力しました':'';
 }
 
 // ===== FAMILY MEMBERS =====
@@ -1180,19 +1196,28 @@ const CU      = () => USERS[cu];
 const VU      = () => USERS[vu];
 
 // ===== 既存データへのURL一括補完 =====
+// 以前の自動入力で別会社のURLが入った項目も直す（1項目につき1回だけ。元の値は fv_url_fix_log に残す）
 function applyMissingUrls(){
+  const log=JSON.parse(localStorage.getItem('fv_url_fix_log')||'{}');
+  let logged=false;
   ALL_USERS.forEach(u=>{
     const assets=ld(u,'assets');
     let changed=false;
     assets.forEach(a=>{
-      if(a.contact_info) return; // 入力済みはスキップ
-      const found=Object.entries(KNOWN_URLS).find(([k])=>
-        a.company_name&&(a.company_name.includes(k)||k.includes(a.company_name))
-      );
-      if(found){ a.contact_info=found[1]; changed=true; }
+      const name=a.company_name||'', right=findUrl(name,a.category);
+      if(!a.contact_info){
+        if(right&&!log[a.id]){ a.contact_info=right; changed=true; }
+        return;
+      }
+      if(a.contact_info===right||log[a.id]) return;
+      const owners=Object.keys(KNOWN_URLS).filter(k=>KNOWN_URLS[k]===a.contact_info);
+      if(!owners.length||owners.some(k=>name.includes(k))) return; // 手入力・正しいURLは触らない
+      log[a.id]=a.contact_info; logged=true;
+      a.contact_info=right; changed=true;
     });
     if(changed) sv(u,'assets',assets);
   });
+  if(logged) localStorage.setItem('fv_url_fix_log',JSON.stringify(log));
 }
 
 // ===== LOGIN =====
@@ -1295,8 +1320,42 @@ function memberGrid(totals){
   </div>`;
 }
 
+// 家族の項目を開く（持ち主の表示に切り替えてから詳細を出す）
+function openYearly(u,id){ vu=u; renderHome(); slideTo(1); showAssetDtl(id); }
+function openReminder(u,id){ vu=u; renderHome(); showSubDtl(id); }
+
+// ===== 更新日のお知らせ（14日以内） =====
+const REMIND_DAYS=14;
+// 登録された更新日が過ぎていたら、サイクルに沿って次の更新日を計算する（保存データは変えない）
+function nextDue(s,today){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s.next_update_date||'');
+  if(!m) return null;
+  const y=+m[1], mo=+m[2]-1, d=+m[3], step=s.cycle==='年額'?12:1;
+  const at=n=>{ const last=new Date(y,mo+n+1,0).getDate(); return new Date(y,mo+n,Math.min(d,last)); };
+  let n=0;
+  if(at(0)<today) n=Math.max(0,Math.floor(((today.getFullYear()-y)*12+today.getMonth()-mo)/step)*step);
+  while(at(n)<today) n+=step;
+  return at(n);
+}
+function renderReminders(){
+  const now=new Date(), today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const rows=ALL_USERS.flatMap(u=>ld(u,'subs').filter(s=>s.is_reminder_on!==false).map(s=>{
+    const due=nextDue(s,today);
+    return due?{s,u,due,days:Math.round((due-today)/86400000)}:null;
+  })).filter(x=>x&&x.days<=REMIND_DAYS).sort((a,b)=>a.days-b.days);
+  document.getElementById('reminder-wrap').style.display=rows.length?'block':'none';
+  document.getElementById('reminder-list').innerHTML=rows.map(({s,u,due,days})=>`
+    <div class="card-row" onclick="openReminder('${u}','${s.id}')">
+      <div class="row-icon" style="background:#D4820A18;">🔔</div>
+      <div class="row-body"><div class="row-title">${esc(s.service_name)}</div>
+      <div class="row-sub">${USERS[u].name} · ${due.getMonth()+1}月${due.getDate()}日に更新</div></div>
+      <div class="row-val">${days===0?'今日':`あと${days}日`}</div>
+      <span class="chevron">›</span></div>`).join('');
+}
+
 function renderHome(){
   buildBar('home');
+  renderReminders();
   document.getElementById('m-sub-title').textContent=`${VU().name}のサービスを追加`;
 
   // 月額合計
@@ -1333,7 +1392,7 @@ function renderHome(){
     : yrItems.map(a=>{
         const m=CAT[a.category]||CAT['その他'];
         const u=USERS[a._u];
-        return`<div class="card-row" onclick="showAssetDtl('${a.id}')">
+        return`<div class="card-row" onclick="openYearly('${a._u}','${a.id}')">
           <div class="odot" style="background:${u.color};width:6px;height:6px;border-radius:50%;flex-shrink:0;"></div>
           <div class="row-icon" style="background:${m.color}18;">${m.icon}</div>
           <div class="row-body">
@@ -1387,7 +1446,11 @@ function addSub(){
   }
 }
 function cancelSubForm(){ editingSubId=null; resetSubForm(); closeModal('modal-add-sub'); }
+// 新規追加は必ず空のフォームから始める（編集中の項目を上書きしないため）
+function openAddSub(){ editingSubId=null; resetSubForm(); openModal('modal-add-sub'); }
 function resetSubForm(){
+  clr(['sub-name','sub-price','sub-pay','sub-date']);
+  selFirst(['sub-cycle','sub-cat']);
   document.getElementById('m-sub-title').textContent=`${VU().name}のサービスを追加`;
   document.getElementById('sub-submit-btn').textContent='追加する';
 }
@@ -1418,7 +1481,7 @@ function showSubDtl(id){
   eb.style.display=own?'block':'none';
   db.style.display=own?'block':'none';
   eb.onclick=()=>editSub(id);
-  db.onclick=()=>confirmDelete('このサブスクを削除しますか？\n削除したデータは元に戻せません。',()=>{sv(et(),'subs',ld(et(),'subs').filter(x=>x.id!==id));closeModal('modal-sub-dtl');renderHome();});
+  db.onclick=()=>confirmDelete('このサブスクを削除しますか？\n削除したデータは元に戻せません。',()=>{sv(et(),'subs',ld(et(),'subs').filter(x=>x.id!==id));closeModal('modal-sub-dtl');renderHome();if(document.getElementById('screen-assets').classList.contains('active'))renderAssets();});
   openModal('modal-sub-dtl');
 }
 
@@ -1430,7 +1493,7 @@ function renderAssets(){
   document.getElementById('m-asset-title').textContent=`${VU().name}の契約・資産を追加`;
   // デフォルトの＋ボタンは資産追加
   const ab=document.getElementById('assets-add-btn');
-  ab.onclick=()=>openModal('modal-add-asset');
+  ab.onclick=()=>openAddAsset();
   ab.disabled=!canEdit();
 
   // サブスクセルを先頭に追加してグリッド生成（スマホ資産は含めない）
@@ -1451,9 +1514,9 @@ function showCat(c){
   currentAssetCat=c;
   const ab=document.getElementById('assets-add-btn');
   if(c==='サブスク'){
-    ab.onclick=()=>openModal('modal-add-sub');
+    ab.onclick=()=>openAddSub();
   } else {
-    ab.onclick=()=>{ openModal('modal-add-asset'); document.getElementById('a-cat').value=c; onCatChange(); };
+    ab.onclick=()=>openAddAsset(c);
   }
   ab.disabled=!canEdit();
   renderAssetList(c);
@@ -1557,7 +1620,15 @@ function addAsset(){
   renderAssets(); renderHome();
 }
 function cancelAssetForm(){ editingAssetId=null; resetAssetForm(); closeModal('modal-add-asset'); }
+function openAddAsset(cat){
+  editingAssetId=null; resetAssetForm();
+  if(cat){ document.getElementById('a-cat').value=cat; onCatChange(); }
+  openModal('modal-add-asset');
+}
 function resetAssetForm(){
+  clr(['a-company','a-branch','a-email','a-policy','a-contact','a-memo','a-price','a-payment','a-end-date','a-login-id','a-login-pw']);
+  selFirst(['a-holder','a-cycle','a-loan-type','a-sim']);
+  _autoUrl=''; document.getElementById('url-suggest-hint').textContent='';
   document.getElementById('m-asset-title').textContent=`${VU().name}の契約・資産を追加`;
   document.getElementById('asset-submit-btn').textContent='追加する';
   document.getElementById('a-bank-fields').style.display='none';
@@ -1580,6 +1651,7 @@ function editAsset(id){
   document.getElementById('a-memo').value     = a.memo||'';
   document.getElementById('a-login-id').value = a.login_id||'';
   document.getElementById('a-login-pw').value = a.login_pw||'';
+  _autoUrl=''; document.getElementById('url-suggest-hint').textContent='';
   onCatChange();
   if(a.category==='銀行'){
     document.getElementById('a-branch').value = a.branch_name||'';
@@ -1625,7 +1697,7 @@ function showAssetDtl(id){
   }
   if(a.category==='スマホ'){
     rows.splice(2,0,
-      ['月額料金', fmtPrice(a.monthly_price, '月払い')],
+      ['料金', fmtPrice(a.monthly_price, a.payment_cycle)],
       ['SIMスロット', a.sim_slot||'—'],
     );
   }
@@ -1718,7 +1790,10 @@ function addItem(){
   resetItemForm(); renderItems();
 }
 function cancelItemForm(){ editingItemId=null; resetItemForm(); closeModal('modal-add-item'); }
+function openAddItem(){ editingItemId=null; resetItemForm(); openModal('modal-add-item'); }
 function resetItemForm(){
+  clr(['it-custom','it-loc','it-hint']);
+  selFirst(['it-name']);
   document.getElementById('m-item-title').textContent=`${VU().name}の重要物を追加`;
   document.getElementById('item-submit-btn').textContent='追加する';
 }
@@ -1849,11 +1924,11 @@ function renderEmergency(){
   }).join('');
 
   const tasks=[];
-  allS.forEach(s=>tasks.push({name:`${s.service_name} を解約する`,o:s._o,p:'高'}));
-  allA.filter(a=>a.category==='銀行').forEach(a=>tasks.push({name:`${a.company_name} へ連絡（口座凍結・相続手続き）`,o:a._o,p:'高'}));
-  allA.filter(a=>a.category==='保険').forEach(a=>tasks.push({name:`${a.company_name} へ保険金請求の連絡をする`,o:a._o,p:'高'}));
-  allA.filter(a=>a.category==='証券').forEach(a=>tasks.push({name:`${a.company_name} へ相続手続きの連絡をする`,o:a._o,p:'中'}));
-  allA.filter(a=>a.category==='電子決済').forEach(a=>tasks.push({name:`${a.company_name} のアカウント処理をする`,o:a._o,p:'中'}));
+  allS.forEach(s=>tasks.push({name:`${s.service_name} を解約する`,k:`${s._o}:${s.id}`,o:s._o,p:'高'}));
+  allA.filter(a=>a.category==='銀行').forEach(a=>tasks.push({name:`${a.company_name} へ連絡（口座凍結・相続手続き）`,k:`${a._o}:${a.id}`,o:a._o,p:'高'}));
+  allA.filter(a=>a.category==='保険').forEach(a=>tasks.push({name:`${a.company_name} へ保険金請求の連絡をする`,k:`${a._o}:${a.id}`,o:a._o,p:'高'}));
+  allA.filter(a=>a.category==='証券').forEach(a=>tasks.push({name:`${a.company_name} へ相続手続きの連絡をする`,k:`${a._o}:${a.id}`,o:a._o,p:'中'}));
+  allA.filter(a=>a.category==='電子決済').forEach(a=>tasks.push({name:`${a.company_name} のアカウント処理をする`,k:`${a._o}:${a.id}`,o:a._o,p:'中'}));
   if(!tasks.length)tasks.push({name:'銀行・保険・サブスクを登録するとタスクが自動生成されます',o:cu,p:'低'});
   if(childOn)[
     {name:'【美織】の学校・幼稚園へ連絡する',o:cu,p:'高'},
@@ -1864,8 +1939,10 @@ function renderEmergency(){
 
   const done=JSON.parse(localStorage.getItem('fv_em_done')||'{}');
   document.getElementById('em-tasks').innerHTML=tasks.map(t=>{
-    const d=!!done[t.name]; const u=USERS[t.o]||CU();
-    return`<div class="em-row" onclick="toggleTask(this,'${esc(t.name)}')">
+    const key=t.k||t.name;
+    const d=!!(key in done?done[key]:done[t.name]); // 以前の名前単位のチェックも引き継ぐ
+    const u=USERS[t.o]||CU();
+    return`<div class="em-row" data-key="${esc(key)}" onclick="toggleTask(this)">
       <div class="em-check ${d?'done':''}"></div>
       <div style="flex:1;">
         <div class="em-task-title ${d?'done':''}">${esc(t.name)}<span class="em-tag ${u.cls}">${u.icon}${u.name}</span></div>
@@ -1887,11 +1964,11 @@ function renderEmergency(){
         <div style="color:rgba(255,255,255,.38);font-size:11px;">${esc(it.location)}${it.hint?' ／ ヒント: '+esc(it.hint):''}</div></div></div>`;
     }).join('');
 }
-function toggleTask(row,name){
+function toggleTask(row){
   const ch=row.querySelector('.em-check'),tt=row.querySelector('.em-task-title');
   const d=ch.classList.toggle('done');tt.classList.toggle('done',d);
   const s=JSON.parse(localStorage.getItem('fv_em_done')||'{}');
-  if(d)s[name]=true;else delete s[name];
+  s[row.dataset.key]=d;
   localStorage.setItem('fv_em_done',JSON.stringify(s));
 }
 
@@ -1912,8 +1989,9 @@ function confirmDelete(msg, onConfirm) {
 }
 
 // ===== UTILS =====
-const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const clr=ids=>ids.forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+const selFirst=ids=>ids.forEach(id=>{const el=document.getElementById(id);if(el)el.selectedIndex=0;});
 const dRows=pairs=>'<div>'+pairs.map(([k,v])=>{
   const isUrl=v&&(v.startsWith('http://')||v.startsWith('https://'));
   return`<div class="d-row"><span class="d-key">${esc(k)}</span>${
@@ -1949,6 +2027,7 @@ function importData(e){
     try{
       const data=JSON.parse(ev.target.result);
       Object.entries(data).forEach(([k,v])=>localStorage.setItem(k,JSON.stringify(v)));
+      localStorage.removeItem('fv_url_fix_log');
       alert('インポート完了！アプリを再読み込みします。');
       location.reload();
     }catch{
