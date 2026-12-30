@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Family Vault 〜家族のデジタル金庫〜</title>
 
+<!-- 外部への通信を禁止（データの持ち出し防止） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+
 <!-- PWA -->
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#003087">
@@ -581,6 +584,17 @@ body {
   60%{transform:translateX(-6px)}
   80%{transform:translateX(6px)}
 }
+.pin-panel { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 340px; padding: 0 20px; box-sizing: border-box; }
+.pin-note { font-size: 13px; color: rgba(255,255,255,.8); line-height: 1.7; text-align: center; margin: 0 0 18px; }
+.pin-label { font-size: 14px; color: #fff; margin-bottom: 8px; }
+.pin-code { font-size: 22px; font-weight: 800; color: #003087; background: #fff; border-radius: 14px; padding: 16px 18px; margin-bottom: 16px; text-align: center; letter-spacing: 2px; font-family: ui-monospace, Menlo, monospace; line-height: 1.6; }
+.pin-text { width: 100%; box-sizing: border-box; font-size: 22px; text-align: center; letter-spacing: 4px; padding: 13px; border-radius: 12px; border: none; margin-bottom: 10px; text-transform: uppercase; }
+.pin-ok { width: 100%; padding: 15px; border: none; border-radius: 14px; background: #fff; color: #003087; font-size: 16px; font-weight: 800; margin-top: 8px; cursor: pointer; }
+.pin-link { background: none; border: none; color: rgba(255,255,255,.85); font-size: 14px; text-decoration: underline; padding: 14px; cursor: pointer; }
+#pin-screen { overflow-y: auto; justify-content: flex-start; padding-top: calc(env(safe-area-inset-top) + 16px); padding-bottom: calc(env(safe-area-inset-bottom) + 16px); }
+#pin-screen .pin-logo { margin-top: auto; flex-shrink: 0; }
+#pin-screen .pin-panel { margin-bottom: auto; flex-shrink: 0; }
+@media (max-height: 700px) { .pin-logo { display: none; } #pin-screen .pin-title { margin-top: auto; } .pin-subtitle { margin-bottom: 20px; } .pin-dots { margin-bottom: 24px; } }
 .pin-dots.shake { animation: pinShake .35s ease; }
 </style>
 </head>
@@ -592,7 +606,9 @@ body {
 <div id="pin-screen">
   <div class="pin-logo">🔐</div>
   <div class="pin-title">Family Vault</div>
-  <div class="pin-subtitle">暗証番号を入力してください</div>
+  <div class="pin-panel" id="pin-main">
+  <div class="pin-subtitle" id="pin-sub">暗証番号を入力してください</div>
+  <div class="pin-note" id="pin-note" style="display:none;">このスマホ専用の番号です。以前の番号は使わないでください。<br>登録済みのデータはそのまま引き継がれます。</div>
   <div class="pin-dots" id="pin-dots">
     <div class="pin-dot" id="pd0"></div>
     <div class="pin-dot" id="pd1"></div>
@@ -614,6 +630,29 @@ body {
     <div class="pin-key del" onclick="pinDelete()">⌫</div>
   </div>
   <div class="pin-error-msg" id="pin-error"></div>
+  <button class="pin-link" id="pin-recover" onclick="openRecover()">暗証番号を忘れた・家族が開く場合</button>
+  <button class="pin-link pin-cancel" style="display:none;" onclick="cancelLock()">やめる</button>
+  </div>
+  <!-- 復旧コードの表示 -->
+  <div class="pin-panel" id="pin-code-show" style="display:none;">
+    <div class="pin-subtitle" style="margin-bottom:14px;">復旧コードを紙に書いてください</div>
+    <div class="pin-code" id="pin-code-text"></div>
+    <div class="pin-note">このコードは今だけ表示されます。<br>暗証番号を忘れたときや、もしもの時に家族が開くために必要です。誰のスマホのコードかも書き、写真ではなく紙で保管してください。</div>
+    <label class="pin-label" for="pin-code-check">書き終えたら、コードの最後の4文字を入力</label>
+    <input class="pin-text" id="pin-code-check" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+    <div class="pin-error-msg" id="pin-code-err"></div>
+    <button class="pin-ok" onclick="confirmCode()">紙に書きました</button>
+    <button class="pin-link pin-cancel" style="display:none;" onclick="cancelLock()">やめる（今のコードを使い続ける）</button>
+  </div>
+  <!-- 復旧コードの入力 -->
+  <div class="pin-panel" id="pin-code-enter" style="display:none;">
+    <div class="pin-subtitle" style="margin-bottom:14px;">紙に書いた復旧コードを入力してください</div>
+    <input class="pin-text" id="pin-rec-input" maxlength="30" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" style="font-size:17px;letter-spacing:1px;" />
+    <div class="pin-note">開いたあとに、新しい暗証番号を決めます。</div>
+    <div class="pin-error-msg" id="pin-rec-err"></div>
+    <button class="pin-ok" onclick="submitRecover()">開く</button>
+    <button class="pin-link" onclick="setPinMode('unlock')">暗証番号の入力に戻る</button>
+  </div>
 </div>
 
 <!-- ====================================================
@@ -792,7 +831,7 @@ body {
 
   <div class="alert-box">
     <div class="ab-label">🔐 最優先確認事項</div>
-    <div class="ab-body">スマホのロック解除パスコードの保管場所を事前にメモしておくこと。<br>保管場所: <strong>書斎デスク引き出し・封筒（緊急時用）</strong></div>
+    <div class="ab-body" id="em-passcode"></div>
   </div>
 
   <div class="em-sec">📞 家族の連絡先</div>
@@ -980,22 +1019,26 @@ body {
 <div class="modal-overlay" id="modal-settings" onclick="closeOut(event,'modal-settings')">
   <div class="modal">
     <div class="m-handle"></div>
-    <div class="m-title">⚙️ データ管理</div>
+    <div class="m-title">⚙️ 設定・データ管理</div>
+    <button class="btn-p" onclick="lockNow()">🔒 今すぐロック</button>
+    <button class="btn-p btn-ghost" onclick="changePin()">暗証番号を変更</button>
+    <button class="btn-p btn-ghost" style="margin-bottom:20px;" onclick="remakeCode()">復旧コードを作り直す</button>
+
 
     <div style="background:var(--sky-pale);border-radius:var(--r-md);padding:12px 14px;margin-bottom:16px;font-size:12px;color:var(--navy);line-height:1.7;">
       📱 <strong>iPhoneへのデータ移行手順</strong><br>
       ① 下の「エクスポート」でJSONファイルを保存<br>
       ② AirDropやiCloud DriveでiPhoneへ送る<br>
-      ③ iPhoneのSafariでアプリを開き「インポート」<br>
-      ④ ホーム画面に追加でPWAとして使える
+      ③ iPhoneのSafariでアプリを開き、ホーム画面に追加<br>
+      ④ 追加したアプリで「インポート」し、書き出したスマホの復旧コードを入力
     </div>
 
     <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;">📤 エクスポート</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">全データをJSONファイルとして保存します</div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">全データを暗号化したファイルに保存します。<br>開くには<strong>このスマホの復旧コード</strong>が必要です</div>
     <button class="btn-p" onclick="exportData()">全データをエクスポート</button>
 
     <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:1px;text-transform:uppercase;margin:20px 0 8px;">📥 インポート</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">別デバイスで保存したJSONを読み込みます<br><span style="color:var(--danger);">⚠️ 現在のデータは上書きされます</span></div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">保存したファイルを読み込みます（以前のファイルも使えます）<br><span style="color:var(--danger);">⚠️ 現在のデータは上書きされます</span></div>
     <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importData(event)">
     <button class="btn-p" style="background:var(--success);" onclick="document.getElementById('import-file').click()">JSONファイルをインポート</button>
 
@@ -1006,8 +1049,8 @@ body {
 <div class="modal-overlay" id="modal-confirm-del" onclick="closeOut(event,'modal-confirm-del')">
   <div class="modal" style="text-align:center;">
     <div class="m-handle"></div>
-    <div style="font-size:32px;margin:8px 0 4px;">🗑️</div>
-    <div class="m-title" style="margin-bottom:6px;">削除の確認</div>
+    <div id="confirm-del-icon" style="font-size:32px;margin:8px 0 4px;">🗑️</div>
+    <div class="m-title" id="confirm-del-title" style="margin-bottom:6px;">削除の確認</div>
     <div id="confirm-del-msg" style="font-size:13px;color:var(--text2);margin-bottom:20px;line-height:1.6;"></div>
     <button class="btn-p btn-danger" id="confirm-del-ok">削除する</button>
     <button class="btn-p btn-ghost" onclick="closeModal('modal-confirm-del')">キャンセル</button>
@@ -1035,47 +1078,234 @@ body {
 </div>
 
 <script>
-// ===== PIN LOCK =====
-const PIN_CODE = '0630';
-let pinCurrent = '';
+// ===== 暗号化された保管庫 =====
+// データはランダムな鍵で暗号化し、その鍵を「暗証番号」と「復旧コード」のそれぞれで包んで保存する。
+// 暗証番号・復旧コードそのものはどこにも保存しない。
+const VKEY='fv_vault', FKEY='fv_lock_fail';
+const DATA_KEYS=['yoji','tokiko','miori','haruma'].flatMap(u=>['subs','assets','items'].map(t=>`fv_${u}_${t}`)).concat(['fv_contacts','fv_em_done','fv_url_fix_log']);
+const PBKDF2_ITER=600000;
+let mem=null, dek=null, vault=null, saving=Promise.resolve();
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function deriveKey(secret,salt,iter){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:iter},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function seal(key,bytes){
+  const iv=rnd(12), out=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes));
+  let s=''; for(let i=0;i<out.length;i+=8192) s+=String.fromCharCode(...out.subarray(i,i+8192));
+  return {iv:b64(iv),ct:btoa(s)};
+}
+const unseal=async(key,box)=>new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(box.iv)},key,unb64(box.ct)));
+async function wrap(secret,raw){
+  const salt=rnd(16);
+  return {salt:b64(salt),iter:PBKDF2_ITER,...await seal(await deriveKey(secret,salt,PBKDF2_ITER),raw)};
+}
+const unwrap=async(secret,w)=>unseal(await deriveKey(secret,unb64(w.salt),w.iter),w);
+const importDek=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',true,['encrypt','decrypt']);
+const packData=m=>new TextEncoder().encode(JSON.stringify(m));
+const openData=async(key,box)=>JSON.parse(new TextDecoder().decode(await unseal(key,box)));
 
+// 復旧コード（まぎらわしい文字を除いた20文字）
+const RC='ABCDEFGHJKMNPQRSTVWXYZ23456789'; // 30文字（I L O U 0 1 を除く）
+function newRecoveryCode(){
+  let s=''; while(s.length<20){ const x=rnd(1)[0]; if(x<240) s+=RC[x%30]; }
+  return s.match(/.{4}/g).join('-');
+}
+const normCode=s=>String(s||'').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g,'');
+
+// アプリ本体はこの store を通して読み書きする（中身はメモリ上、保存時に暗号化）
+const store={
+  getItem:k=>mem&&k in mem?mem[k]:null,
+  setItem(k,v){ mem[k]=String(v); persist(); },
+  removeItem(k){ delete mem[k]; persist(); },
+};
+function persist(){
+  saving=saving.then(async()=>{
+    const data=await seal(dek,packData(mem));
+    const next={...vault,data};
+    localStorage.setItem(VKEY,JSON.stringify(next));
+    vault=next;
+  }).catch(e=>{ console.error(e); alert('保存できませんでした。端末の空き容量を確認し、もう一度お試しください。'); });
+  return saving;
+}
+function readLegacy(){
+  const m={}; DATA_KEYS.forEach(k=>{ const v=localStorage.getItem(k); if(v!==null) m[k]=v; });
+  return m;
+}
+const dropLegacy=()=>DATA_KEYS.forEach(k=>localStorage.removeItem(k));
+
+// 初回設定：暗号化して保存 → 読み直して一致を確認 → 確認できてから元の平文を消す
+async function createVault(pin,code){
+  const legacy=readLegacy(), raw=rnd(32), key=await importDek(raw);
+  const v={v:1,pin:await wrap(pin,raw),rec:await wrap(normCode(code),raw),data:await seal(key,packData(legacy))};
+  localStorage.setItem(VKEY,JSON.stringify(v));
+  try{
+    const back=JSON.parse(localStorage.getItem(VKEY)), want=JSON.stringify(legacy);
+    for(const [s,w] of [[pin,back.pin],[normCode(code),back.rec]]){
+      const got=await openData(await importDek(await unwrap(s,w)),back.data);
+      if(JSON.stringify(got)!==want) throw new Error('verify');
+    }
+  }catch(e){ localStorage.removeItem(VKEY); throw e; }
+  vault=v; dek=key; mem=legacy; dropLegacy();
+}
+// kind: 'pin' | 'rec'。違うときは false
+async function openVault(kind,secret){
+  let raw; try{ raw=await unwrap(secret,vault[kind]); }catch{ return false; }
+  if(!mem){ // 画面だけロックしていた場合は、メモリ上のデータをそのまま使う
+    const key=await importDek(raw);
+    mem=await openData(key,vault.data); dek=key;
+    const left=readLegacy(), names=Object.keys(left);
+    if(names.length){ // 移行の直後に中断していた場合の後始末（中身が違えば捨てずに取り込む）
+      if(names.some(k=>left[k]!==mem[k])) mem['fv_leftover_'+Date.now()]=JSON.stringify(left);
+      await persist(); dropLegacy();
+    }
+  }
+  return true;
+}
+async function rewrap(kind,secret){
+  const raw=await crypto.subtle.exportKey('raw',dek), w=await wrap(secret,raw);
+  await saving; vault={...vault,[kind]:w}; await persist();
+}
+
+// ===== ロック画面 =====
+let pinCurrent='', pinMode='unlock', pinFirst='', pinBusy=false, pendingCode='', started=false, afterCode=null, canCancel=false;
+const el=id=>document.getElementById(id);
 function pinInput(d) {
-  if (pinCurrent.length >= 4) return;
+  if (pinBusy || pinCurrent.length >= 4) return;
   pinCurrent += d;
   updatePinDots();
-  if (pinCurrent.length === 4) {
-    setTimeout(checkPin, 80);
-  }
+  if (pinCurrent.length === 4) setTimeout(checkPin, 80);
 }
 function pinDelete() {
-  if (pinCurrent.length === 0) return;
+  if (pinBusy || pinCurrent.length === 0) return;
   pinCurrent = pinCurrent.slice(0, -1);
   updatePinDots();
 }
 function updatePinDots() {
   for (let i = 0; i < 4; i++) {
-    const dot = document.getElementById('pd' + i);
+    const dot = el('pd' + i);
     dot.classList.toggle('filled', i < pinCurrent.length);
     dot.classList.remove('error');
   }
-  document.getElementById('pin-error').textContent = '';
+  el('pin-error').textContent = '';
 }
-function checkPin() {
-  if (pinCurrent === PIN_CODE) {
-    document.getElementById('pin-screen').classList.add('hidden');
-  } else {
-    const dots = document.getElementById('pin-dots');
-    for (let i = 0; i < 4; i++) {
-      document.getElementById('pd' + i).classList.add('error');
-    }
-    dots.classList.add('shake');
-    document.getElementById('pin-error').textContent = '暗証番号が違います';
-    setTimeout(() => {
-      dots.classList.remove('shake');
-      pinCurrent = '';
-      updatePinDots();
-    }, 400);
+function pinFail(msg){
+  for (let i = 0; i < 4; i++) el('pd' + i).classList.add('error');
+  el('pin-dots').classList.add('shake');
+  setTimeout(() => {
+    el('pin-dots').classList.remove('shake');
+    pinCurrent = ''; updatePinDots();
+    el('pin-error').textContent = msg;
+  }, 400);
+}
+const PIN_TEXT={
+  setup:  '新しい暗証番号（4桁）を決めてください',
+  confirm:'確認のため、もう一度入力してください',
+  unlock: '暗証番号を入力してください',
+};
+function setPinMode(m){
+  pinMode=m; pinCurrent=''; updatePinDots();
+  el('pin-sub').textContent=PIN_TEXT[m];
+  el('pin-note').style.display=m==='setup'?'block':'none';
+  el('pin-recover').style.display=m==='unlock'?'block':'none';
+  showPinPanel('pin-main');
+}
+const showPinPanel=id=>{
+  ['pin-main','pin-code-show','pin-code-enter'].forEach(x=>el(x).style.display=x===id?'flex':'none');
+  document.querySelectorAll('.pin-cancel').forEach(b=>b.style.display=canCancel?'block':'none');
+};
+
+// 連続で間違えたら待ち時間を入れる（5回目から 30秒 → 1分 → 5分 → 15分 → 1時間）
+const failState=()=>{ try{ return JSON.parse(localStorage.getItem(FKEY))||{n:0,until:0}; }catch{ return {n:0,until:0}; } };
+function addFail(){
+  const n=failState().n+1, wait=n<5?0:[30,60,300,900,3600][Math.min(n-5,4)];
+  localStorage.setItem(FKEY,JSON.stringify({n,until:Date.now()+wait*1000}));
+}
+function waitMsg(){
+  const s=Math.ceil((failState().until-Date.now())/1000);
+  return s>0?`間違いが続いたため、あと${s>=60?Math.ceil(s/60)+'分':s+'秒'}待ってください`:'';
+}
+async function checkPin() {
+  const pin=pinCurrent;
+  if (pinMode==='setup') {
+    if (/^(\d)\1{3}$/.test(pin)||pin==='1234') { pinFail('推測されやすい番号です。別の番号にしてください'); return; }
+    pinFirst=pin; setPinMode('confirm'); return;
   }
+  if (pinMode==='confirm') {
+    if (pin!==pinFirst) { pinFirst=''; setPinMode('setup'); pinFail('番号が一致しません。最初から入力してください'); return; }
+    if (vault) { // 番号の変更
+      pinBusy=true; await rewrap('pin',pin); pinBusy=false; pinFirst='';
+      hideLock(); alert('暗証番号を変更しました。'); return;
+    }
+    showCode(newRecoveryCode(), async code=>{ await createVault(pin,code); pinFirst=''; startApp(); });
+    return;
+  }
+  const w=waitMsg(); if(w){ pinFail(w); return; }
+  pinBusy=true; el('pin-sub').textContent='確認中…';
+  let ok=false, err=false;
+  try{ ok=await openVault('pin',pin); }catch(e){ console.error(e); err=true; }
+  pinBusy=false; el('pin-sub').textContent=PIN_TEXT.unlock;
+  if(ok){ localStorage.removeItem(FKEY); startApp(); return; }
+  if(err){ pinFail('データを読み込めませんでした'); return; }
+  addFail(); pinFail(waitMsg()||'暗証番号が違います');
+}
+
+// 復旧コードの表示（書き写したことを最後の4文字で確かめてから確定する）
+function showCode(code,done){
+  pendingCode=code; afterCode=done;
+  el('pin-code-text').textContent=code; el('pin-code-check').value=''; el('pin-code-err').textContent='';
+  showPinPanel('pin-code-show');
+}
+async function confirmCode(){
+  if(pinBusy) return;
+  if(normCode(el('pin-code-check').value)!==normCode(pendingCode).slice(-4)){ el('pin-code-err').textContent='最後の4文字が違います。紙に書いたコードを確認してください'; return; }
+  pinBusy=true; el('pin-code-err').textContent='暗号化しています…';
+  try{ await afterCode(pendingCode); pendingCode=''; el('pin-code-text').textContent=''; el('pin-code-err').textContent=''; }
+  catch(e){ console.error(e); el('pin-code-err').textContent='設定できませんでした。データは元のまま残っています'; }
+  pinBusy=false;
+}
+function openRecover(){ el('pin-rec-input').value=''; el('pin-rec-err').textContent=''; showPinPanel('pin-code-enter'); }
+async function submitRecover(){
+  if(pinBusy) return;
+  const c=normCode(el('pin-rec-input').value);
+  if(c.length!==20){ el('pin-rec-err').textContent='復旧コードは20文字です'; return; }
+  pinBusy=true; el('pin-rec-err').textContent='確認中…';
+  let ok=false; try{ ok=await openVault('rec',c); }catch(e){ console.error(e); }
+  pinBusy=false;
+  if(!ok){ el('pin-rec-err').textContent='復旧コードが違います'; return; }
+  localStorage.removeItem(FKEY); el('pin-rec-input').value='';
+  if(!started) { startApp(); showLock(); }
+  setPinMode('setup'); // 続けて新しい暗証番号を決める
+}
+const showLock=()=>el('pin-screen').classList.remove('hidden');
+const hideLock=()=>{ canCancel=false; el('pin-screen').classList.add('hidden'); setPinMode('unlock'); };
+function lockNow(){ if(!started||!vault||pinBusy) return; canCancel=false; pinFirst=''; pendingCode=''; closeModal('modal-settings'); if(document.activeElement) document.activeElement.blur(); setPinMode('unlock'); showLock(); }
+function changePin(){ closeModal('modal-settings'); canCancel=true; setPinMode('setup'); showLock(); }
+function cancelLock(){ if(!canCancel||pinBusy) return; pinFirst=''; pendingCode=''; hideLock(); }
+function remakeCode(){
+  closeModal('modal-settings');
+  confirmBox('復旧コードを作り直しますか？\n今の紙のコードは、このスマホでは使えなくなります。','🔑','作り直す',()=>{
+    canCancel=true; showLock(); showCode(newRecoveryCode(), async code=>{ await rewrap('rec',normCode(code)); hideLock(); });
+  });
+}
+function startApp(){
+  if(!started){ started=true; applyMissingUrls(); }
+  hideLock();
+}
+// アプリを1分以上離れたら、戻ったときにロックする（入力途中の内容は残る）
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) hiddenAt=Date.now();
+  else if(hiddenAt&&Date.now()-hiddenAt>60000) lockNow();
+});
+// 別のタブで保存されたら、古い内容で上書きしないよう読み直す
+window.addEventListener('storage',e=>{ if(e.key===VKEY) location.reload(); });
+function bootLock(){
+  if(!window.crypto||!crypto.subtle){ el('pin-sub').textContent='このブラウザでは安全に開けません（https で開いてください）'; pinBusy=true; return; }
+  const s=localStorage.getItem(VKEY);
+  if(s){ vault=JSON.parse(s); setPinMode('unlock'); } else setPinMode('setup');
 }
 
 // ===== CONSTANTS =====
@@ -1171,15 +1401,15 @@ const FAMILY = [
   {id:'miori',  name:'美織', role:'長女', icon:'👧', bg:'rgba(155,89,182,.13)'},
   {id:'haruma', name:'春馬', role:'長男', icon:'👦', bg:'rgba(39,174,96,.13)'},
 ];
-const ldC = () => JSON.parse(localStorage.getItem('fv_contacts')||'{}');
-const svC = d  => localStorage.setItem('fv_contacts', JSON.stringify(d));
+const ldC = () => JSON.parse(store.getItem('fv_contacts')||'{}');
+const svC = d  => store.setItem('fv_contacts', JSON.stringify(d));
 
 // ===== STATE =====
 let cu=null, vu=null, childOn=false;
 let editingSubId=null, editingAssetId=null, editingItemId=null;
 const K  = (u,t) => `fv_${u}_${t}`;
-const ld = (u,t) => JSON.parse(localStorage.getItem(K(u,t))||'[]');
-const sv = (u,t,d) => localStorage.setItem(K(u,t),JSON.stringify(d));
+const ld = (u,t) => JSON.parse(store.getItem(K(u,t))||'[]');
+const sv = (u,t,d) => store.setItem(K(u,t),JSON.stringify(d));
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
 const vsubs  = () => ld(vu,'subs');
 const vassets= () => ld(vu,'assets');
@@ -1198,7 +1428,7 @@ const VU      = () => USERS[vu];
 // ===== 既存データへのURL一括補完 =====
 // 以前の自動入力で別会社のURLが入った項目も直す（1項目につき1回だけ。元の値は fv_url_fix_log に残す）
 function applyMissingUrls(){
-  const log=JSON.parse(localStorage.getItem('fv_url_fix_log')||'{}');
+  const log=JSON.parse(store.getItem('fv_url_fix_log')||'{}');
   let logged=false;
   ALL_USERS.forEach(u=>{
     const assets=ld(u,'assets');
@@ -1217,7 +1447,7 @@ function applyMissingUrls(){
     });
     if(changed) sv(u,'assets',assets);
   });
-  if(logged) localStorage.setItem('fv_url_fix_log',JSON.stringify(log));
+  if(logged) store.setItem('fv_url_fix_log',JSON.stringify(log));
 }
 
 // ===== LOGIN =====
@@ -1923,6 +2153,12 @@ function renderEmergency(){
     </div>`;
   }).join('');
 
+  // スマホのパスコードの保管場所（重要物メモで名前に「パスコード」を含むもの）
+  const pcs=allI.filter(i=>/パスコード/.test(i.item_name));
+  document.getElementById('em-passcode').innerHTML=pcs.length
+    ? 'スマホのロック解除パスコードの保管場所<br>'+pcs.map(i=>`${USERS[i._o].name}（${esc(i.item_name)}）: <strong>${esc(i.location)}</strong>${i.hint?' ／ ヒント: '+esc(i.hint):''}`).join('<br>')
+    : 'スマホのロック解除パスコードの保管場所が未登録です。<br>重要物メモで「その他」を選び、カスタム名を「スマホのパスコード」として保管場所を登録すると、ここに表示されます。';
+
   const tasks=[];
   allS.forEach(s=>tasks.push({name:`${s.service_name} を解約する`,k:`${s._o}:${s.id}`,o:s._o,p:'高'}));
   allA.filter(a=>a.category==='銀行').forEach(a=>tasks.push({name:`${a.company_name} へ連絡（口座凍結・相続手続き）`,k:`${a._o}:${a.id}`,o:a._o,p:'高'}));
@@ -1937,7 +2173,7 @@ function renderEmergency(){
     {name:'引き落とし口座の変更手続き（子ども名義）',o:cu,p:'中'},
   ].forEach(t=>tasks.push(t));
 
-  const done=JSON.parse(localStorage.getItem('fv_em_done')||'{}');
+  const done=JSON.parse(store.getItem('fv_em_done')||'{}');
   document.getElementById('em-tasks').innerHTML=tasks.map(t=>{
     const key=t.k||t.name;
     const d=!!(key in done?done[key]:done[t.name]); // 以前の名前単位のチェックも引き継ぐ
@@ -1967,9 +2203,9 @@ function renderEmergency(){
 function toggleTask(row){
   const ch=row.querySelector('.em-check'),tt=row.querySelector('.em-task-title');
   const d=ch.classList.toggle('done');tt.classList.toggle('done',d);
-  const s=JSON.parse(localStorage.getItem('fv_em_done')||'{}');
+  const s=JSON.parse(store.getItem('fv_em_done')||'{}');
   s[row.dataset.key]=d;
-  localStorage.setItem('fv_em_done',JSON.stringify(s));
+  store.setItem('fv_em_done',JSON.stringify(s));
 }
 
 // ===== MODAL =====
@@ -1981,7 +2217,11 @@ function openModal(id){
 }
 function closeModal(id){document.getElementById(id).classList.remove('open'); if(id==='modal-asset-dtl'){_pwVisible=false;}}
 function closeOut(e,id){if(e.target.id===id)closeModal(id);}
-function confirmDelete(msg, onConfirm) {
+function confirmDelete(msg, onConfirm) { confirmBox(msg,'🗑️','削除する',onConfirm,'削除の確認'); }
+function confirmBox(msg, icon, okText, onConfirm, title='確認') {
+  document.getElementById('confirm-del-icon').textContent = icon;
+  document.getElementById('confirm-del-title').textContent = title;
+  document.getElementById('confirm-del-ok').textContent = okText;
   document.getElementById('confirm-del-msg').textContent = msg;
   const btn = document.getElementById('confirm-del-ok');
   btn.onclick = () => { closeModal('modal-confirm-del'); onConfirm(); };
@@ -2003,43 +2243,58 @@ const emptyRow=m=>`<div class="card-row" style="justify-content:center;color:var
 const emRowD  =m=>`<div class="em-row" style="justify-content:center;"><div style="color:rgba(255,255,255,.28);font-size:13px;">${m}</div></div>`;
 
 // ===== データ エクスポート / インポート =====
-function exportData(){
-  const data={};
-  ALL_USERS.forEach(u=>{
-    data[`fv_${u}_subs`]   = ld(u,'subs');
-    data[`fv_${u}_assets`] = ld(u,'assets');
-    data[`fv_${u}_items`]  = ld(u,'items');
-  });
-  data['fv_contacts'] = ldC();
-  data['fv_em_done']  = JSON.parse(localStorage.getItem('fv_em_done')||'{}');
-  const date = new Date().toISOString().slice(0,10);
-  const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
+async function exportData(){
+  await saving;
+  // 暗証番号は4桁で弱いため、ファイルは復旧コードでだけ開けるようにする
+  const out={format:'family-vault-encrypted',v:1,rec:vault.rec,data:vault.data};
+  const n=new Date(), date=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));
+  const a=document.createElement('a');
   a.href=url; a.download=`family-vault-${date}.json`; a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
   closeModal('modal-settings');
 }
-function importData(e){
-  const file=e.target.files[0]; if(!file)return;
-  const reader=new FileReader();
-  reader.onload=ev=>{
-    try{
-      const data=JSON.parse(ev.target.result);
-      Object.entries(data).forEach(([k,v])=>localStorage.setItem(k,JSON.stringify(v)));
-      localStorage.removeItem('fv_url_fix_log');
-      alert('インポート完了！アプリを再読み込みします。');
-      location.reload();
-    }catch{
-      alert('読み込みに失敗しました。正しいFamily VaultのJSONファイルを選択してください。');
+// 読み込むデータを確かめて、アプリの項目だけを取り出す
+function cleanImport(data){
+  const out={};
+  if(!data||typeof data!=='object'||Array.isArray(data)) throw new Error('format');
+  DATA_KEYS.filter(k=>k!=='fv_url_fix_log'&&k in data).forEach(k=>{
+    const v=data[k], list=/_(subs|assets|items)$/.test(k);
+    if(list?!Array.isArray(v)||v.some(x=>!x||typeof x!=='object'):!v||typeof v!=='object'||Array.isArray(v)) throw new Error('format');
+    out[k]=JSON.stringify(list?v.map(x=>/^[\w-]+$/.test(x.id)?x:{...x,id:uid()}):v);
+  });
+  if(!Object.keys(out).length) throw new Error('empty');
+  return out;
+}
+async function importData(e){
+  const file=e.target.files[0]; e.target.value=''; // 同じファイルを再選択できるようリセット
+  if(!file) return;
+  let next;
+  try{
+    let data=JSON.parse(await file.text());
+    if(data.format==='family-vault-encrypted'){
+      const code=prompt('このファイルを書き出したスマホの復旧コードを入力してください');
+      if(code===null) return;
+      let raw; try{ raw=await unwrap(normCode(code),data.rec); }catch{ alert('復旧コードが違います。'); return; }
+      const m=await openData(await importDek(raw),data.data);
+      data=Object.fromEntries(DATA_KEYS.filter(k=>k in m).map(k=>[k,JSON.parse(m[k])]));
     }
-  };
-  reader.readAsText(file);
-  e.target.value=''; // 同じファイルを再選択できるようリセット
+    next=cleanImport(data);
+  }catch(err){
+    console.error(err);
+    alert('読み込みに失敗しました。正しいFamily Vaultのファイルを選択してください。');
+    return;
+  }
+  closeModal('modal-settings');
+  confirmBox('このスマホのデータを、ファイルの内容で上書きしますか？\n今のデータは元に戻せません。','📥','上書きする',async()=>{
+    Object.assign(mem,next); delete mem['fv_url_fix_log'];
+    applyMissingUrls(); await persist();
+    showScreen('home'); alert('インポート完了！');
+  });
 }
 
-// ページ読み込み時に既存データのURL欄を自動補完
-applyMissingUrls();
+// 暗証番号の画面から始める（データの読み込みはロック解除後）
+bootLock();
 
 // ===== PWA: Service Worker 登録 =====
 if ('serviceWorker' in navigator) {

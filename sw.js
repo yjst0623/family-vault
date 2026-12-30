@@ -1,4 +1,4 @@
-const CACHE = 'family-vault-v13';
+const CACHE = 'family-vault-v14';
 const ASSETS = [
   './index.html',
   './manifest.json',
